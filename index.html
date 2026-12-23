@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PSI Quiz — le quiz dédié aux sciences de l’ingénieur</title>
+  <link rel="icon" href="assets/logo_psi_quiz.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="logo" href="#/accueil" aria-label="PSI Quiz — accueil">
+      <img src="assets/logo_entete.png" alt="PSI QUIZ">
+    </a>
+    <nav id="nav">
+      <a href="#/accueil">Accueil</a>
+      <a href="#/entrainer">S’entraîner</a>
+      <a href="#/defis">Défis du jour</a>
+      <a href="#/parcours">Parcours</a>
+      <a href="#/ds">DS à refaire</a>
+      <a href="#/amis">Entre amis</a>
+      <a href="#/classements">Classements</a>
+    </nav>
+    <button id="pseudo-btn" class="pseudo-btn" title="Changer de pseudo"><span id="pseudo-label">Pseudo</span></button>
+  </header>
+
+  <main id="app"></main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+
+  <script>window.MathJax = { tex: { inlineMath: [['\\(', '\\)']] }, svg: { fontCache: 'global' }, startup: { typeset: false, ready() { MathJax.startup.defaultReady(); MathJax.startup.promise.then(() => MathJax.typesetPromise([document.getElementById('app')])); } } };</script>
+  <script src="assets/mathjax/tex-svg.js" defer></script>
+  <script src="config.js"></script>
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

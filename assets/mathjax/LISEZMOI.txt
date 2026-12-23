@@ -1,0 +1,2 @@
+MathJax 3.0.5 (composant tex-svg.js), https://www.mathjax.org
+Licence Apache 2.0 : https://github.com/mathjax/MathJax/blob/master/LICENSE
