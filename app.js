@@ -458,7 +458,7 @@ function repondre(reponse) {
   $('#fb').innerHTML = `
     <div class="feedback ${s.juste ? 'ok' : 'ko'}">
       <span class="pts">+${fmt(s.pts)}</span><b>${titre}</b>${detail}
-      <div style="margin-top:8px">${q.e || ''}</div>
+      <div style="margin-top:8px">${q.e || ''}${q.imge ? `<img class="q-img" src="${q.imge}" alt="Figure de l’explication">` : ''}</div>
     </div>
     <div class="next"><button class="btn primary" id="suivant">${jeu.i + 1 < jeu.items.length ? 'Question suivante →' : 'Voir mon score →'}</button></div>`;
   maths($('#fb'));
