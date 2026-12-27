@@ -176,7 +176,7 @@ async function publierEtAfficher(s, apres) {
 }
 
 /* ───────── Statistiques anonymes par question (voir STATS.md) ─────────
-   Envoie seulement [n° de question, 1 ou 0], une visite par navigateur et par jour, et une partie terminée : ni pseudo, ni identifiant d'appareil.
+   Envoie seulement [n° de question, 1 ou 0], une visite par navigateur et par jour avec le type d'appareil, et une partie terminée : ni pseudo, ni identifiant d'appareil.
    Seule la première réponse à chaque question compte ; la liste des questions déjà comptées reste dans le navigateur. */
 const urlStats = () => (typeof URL_STATS === 'string' && URL_STATS.trim()) || '';
 const enLocal = () => location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -191,7 +191,7 @@ function noterStat(id, juste) {
   if (lotStats.length >= 10) envoyerStats();
 }
 
-/* plus : compteurs à ajouter, { v: 1 } pour une visite, { p: 1 } pour une partie terminée */
+/* plus : compteurs à ajouter, { v: 1, a: 't' } pour une visite, { p: 1 } pour une partie terminée */
 function envoyerStats(plus) {
   if (!urlStats() || enLocal() || (!lotStats.length && !plus)) return;
   const corps = JSON.stringify({ r: lotStats, ...plus });
@@ -201,11 +201,17 @@ function envoyerStats(plus) {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') envoyerStats(); });
 
+/* 't' téléphone, 'b' tablette, 'o' ordinateur. Un iPad récent se présente comme un Mac : l'écran tactile le trahit. */
+function typeAppareil(ua = navigator.userAgent, doigts = navigator.maxTouchPoints || 0) {
+  if (/iPad|Tablet/i.test(ua) || (/Android/.test(ua) && !/Mobile/.test(ua)) || (/Macintosh/.test(ua) && doigts > 1)) return 'b';
+  return /Mobi|iPhone|iPod/i.test(ua) ? 't' : 'o';
+}
+
 /* Compte une visite au plus par navigateur et par jour ; une question ouverte depuis le tableur n'en est pas une. */
 function noterVisite() {
   if (!urlStats() || enLocal() || location.hash.startsWith('#/question/') || store.get('visite', '') === today()) return;
   store.set('visite', today());
-  envoyerStats({ v: 1 });
+  envoyerStats({ v: 1, a: typeAppareil() });
 }
 
 /* Tableau HTML d'un classement ; lignes = [{ pseudo, score, ... }] (données d'autrui : toujours échappées). */
@@ -893,7 +899,7 @@ window.addEventListener('hashchange', route);
 $('#pseudo-btn').onclick = () => demanderPseudo();
 $('#modal').onclick = e => { if (e.target.id === 'modal') fermerModal(); };
 majPseudo();
-if (urlStats()) $('#info-stats').textContent = 'Pour améliorer le quiz, le numéro des questions, le résultat (juste ou faux) et le nombre de visites et de parties sont transmis de façon anonyme, sans ton pseudo.';
+if (urlStats()) $('#info-stats').textContent = 'Pour améliorer le quiz, le numéro des questions, le résultat (juste ou faux), le nombre de visites et de parties et le type d’appareil (téléphone, tablette ou ordinateur) sont transmis de façon anonyme, sans ton pseudo.';
 noterVisite();
 route();
 viderAttente();
