@@ -70,7 +70,7 @@ function fermerModal() { $('#modal').classList.add('hidden'); }
 function demanderPseudo(apres) {
   modal(`
     <h2>Ton pseudo</h2>
-    <p class="mute small">Il sert aux classements et aux défis entre amis. Il reste enregistré dans ce navigateur, sans compte.</p>
+    <p class="mute small">Il sert aux classements et aux défis entre amis, sans compte. ${urlClassement() ? 'Il est publié avec tes scores au classement de la classe : évite ton nom complet.' : 'Il reste enregistré dans ce navigateur.'}</p>
     <div class="row"><input type="text" id="pseudo-in" maxlength="20" value="${esc(pseudo())}" placeholder="ex. Léa" style="flex:1"></div>
     <div class="actions"><button class="btn primary" id="pseudo-ok">C’est parti !</button><button class="btn ghost" id="pseudo-no">Plus tard</button></div>`,
     box => {
