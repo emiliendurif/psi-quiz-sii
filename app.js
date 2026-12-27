@@ -163,7 +163,7 @@ async function publierEtAfficher(s, apres) {
   if (!urlClassement()) return;
   const r = await publierScore(s);
   const msg = {
-    ok: 'Score publié au classement de la classe. <a href="#/classements">Voir le classement →</a>',
+    ok: s.code ? `Score publié au classement du défi. <a href="#/defi/${esc(s.code)}">Voir tous les joueurs →</a>` : 'Score publié au classement de la classe. <a href="#/classements">Voir le classement →</a>',
     deja: 'Score déjà publié depuis cet appareil : seule la première partie compte.',
     attente: 'Pas de connexion : ton score sera publié automatiquement plus tard.',
     refus: 'Score non publié : ' + esc(r.msg || ''),
@@ -176,7 +176,7 @@ async function publierEtAfficher(s, apres) {
 }
 
 /* ───────── Statistiques anonymes par question (voir STATS.md) ─────────
-   Envoie seulement [n° de question, 1 ou 0] : ni pseudo, ni identifiant d'appareil.
+   Envoie seulement [n° de question, 1 ou 0], une visite par navigateur et par jour, et une partie terminée : ni pseudo, ni identifiant d'appareil.
    Seule la première réponse à chaque question compte ; la liste des questions déjà comptées reste dans le navigateur. */
 const urlStats = () => (typeof URL_STATS === 'string' && URL_STATS.trim()) || '';
 const enLocal = () => location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -191,14 +191,22 @@ function noterStat(id, juste) {
   if (lotStats.length >= 10) envoyerStats();
 }
 
-function envoyerStats() {
-  if (!lotStats.length) return;
-  const corps = JSON.stringify({ r: lotStats });
+/* plus : compteurs à ajouter, { v: 1 } pour une visite, { p: 1 } pour une partie terminée */
+function envoyerStats(plus) {
+  if (!urlStats() || enLocal() || (!lotStats.length && !plus)) return;
+  const corps = JSON.stringify({ r: lotStats, ...plus });
   lotStats = [];
   // en cas d'échec le lot est perdu : sans gravité pour des tendances, et le jeu n'est jamais bloqué
   fetch(urlStats(), { method: 'POST', mode: 'no-cors', keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: corps }).catch(() => {});
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') envoyerStats(); });
+
+/* Compte une visite au plus par navigateur et par jour ; une question ouverte depuis le tableur n'en est pas une. */
+function noterVisite() {
+  if (!urlStats() || enLocal() || location.hash.startsWith('#/question/') || store.get('visite', '') === today()) return;
+  store.set('visite', today());
+  envoyerStats({ v: 1 });
+}
 
 /* Tableau HTML d'un classement ; lignes = [{ pseudo, score, ... }] (données d'autrui : toujours échappées). */
 function tableClassement(lignes, colonnes) {
@@ -473,7 +481,7 @@ function suivant() {
 }
 
 function finJeu() {
-  envoyerStats();
+  envoyerStats(jeu.apercu ? null : { p: 1 });
   const { res, items } = jeu;
   const nbJustes = res.filter(r => r.juste).length;
   const resultat = { score: jeu.score, justes: nbJustes, total: items.length, max: items.length * PTS_MAX };
@@ -780,6 +788,10 @@ function pageClassements() {
       </div>
       <div id="cl-zone"><p class="mute">Chargement du classement…</p></div>
     </div>
+    <div class="section"><h2>Défis entre amis</h2>
+      <p class="mute small">Chaque code a son propre classement, avec tous ses joueurs. Il ne compte pas dans le classement ci-dessus.</p>
+      <div class="row">${store.get('amis', []).slice(-8).reverse().map(h => `<a class="btn ghost small" href="#/defi/${esc(h.code)}">${esc(h.code)}</a>`).join('')}<a class="btn primary small" href="#/amis">Entrer un code</a></div>
+    </div>
     <h2 class="section">Sur ce navigateur</h2>`
     : '<p class="mute small">Les scores sont enregistrés dans ce navigateur (aucun classement en ligne configuré). Pour comparer avec la classe, partagez vos résultats ou jouez le même code « Entre amis ».</p>'}
     <div class="section"><h2>Records par catégorie</h2>
@@ -811,7 +823,7 @@ async function classementClasse() {
     const pts = { titre: 'Score', val: l => `<b>${fmt(l.score)}</b>` };
     if (onglet === 'jour') zone().innerHTML = `<p class="mute small">Total des défis du jour, ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.</p>` + tableClassement(donnees.jour, [pts, { titre: 'Défis joués', val: l => `${+l.n}/${CATEGORIES.length}` }]);
     else if (onglet === 'cat') zone().innerHTML = `<p class="mute small">Défi du jour de cette catégorie.</p>` + tableClassement(donnees.categories[$('#cl-cat').value] || [], [pts, { titre: 'Bonnes réponses', val: l => `${+l.justes}/${NB_DEFI}` }]);
-    else zone().innerHTML = `<p class="mute small">Cumul de tous les défis du jour joués.</p>` + tableClassement(donnees.cumul, [pts, { titre: 'Défis joués', val: l => +l.n }]);
+    else zone().innerHTML = `<p class="mute small">Cumul de tous les défis du jour joués, sans les défis entre amis.</p>` + tableClassement(donnees.cumul, [pts, { titre: 'Défis joués', val: l => +l.n }]);
   };
   app.querySelectorAll('.onglet').forEach(b => b.onclick = () => { onglet = b.dataset.o; rendre(); });
   $('#cl-cat').onchange = rendre;
@@ -881,6 +893,7 @@ window.addEventListener('hashchange', route);
 $('#pseudo-btn').onclick = () => demanderPseudo();
 $('#modal').onclick = e => { if (e.target.id === 'modal') fermerModal(); };
 majPseudo();
-if (urlStats()) $('#info-stats').textContent = 'Pour améliorer le quiz, le numéro des questions et le résultat (juste ou faux) sont transmis de façon anonyme, sans ton pseudo.';
+if (urlStats()) $('#info-stats').textContent = 'Pour améliorer le quiz, le numéro des questions, le résultat (juste ou faux) et le nombre de visites et de parties sont transmis de façon anonyme, sans ton pseudo.';
+noterVisite();
 route();
 viderAttente();
