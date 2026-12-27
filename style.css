@@ -138,7 +138,7 @@ main { max-width: 1060px; margin: 0 auto; padding: 34px 24px 90px; }
   background: var(--papier); border: var(--trait); box-shadow: var(--ombre); padding: 20px 22px; border-radius: 4px;
 }
 .q-img { display: block; max-width: 100%; max-height: 300px; margin: 0 auto 16px; background: #fff; padding: 6px; border: 1.5px solid #d9cfb9; border-radius: 3px; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .choice {
   text-align: left; background: var(--papier); color: var(--encre);
   border: var(--trait); border-radius: 4px; padding: 13px 14px; font-size: 16px;
@@ -150,7 +150,7 @@ main { max-width: 1060px; margin: 0 auto; padding: 34px 24px 90px; }
 .choice.good { background: #dff3e4; border-color: var(--vert); box-shadow: 4px 4px 0 var(--vert); }
 .choice.bad { background: #fbe0dc; border-color: var(--rouge); box-shadow: 4px 4px 0 var(--rouge); }
 .choice:disabled { cursor: default; }
-.numrow { display: flex; gap: 12px; align-items: center; }
+.numrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .numrow input {
   flex: 1; font-family: var(--serif); font-size: 22px; padding: 11px 14px;
   border: var(--trait); border-radius: 3px; background: var(--papier); color: var(--encre); box-shadow: 4px 4px 0 var(--encre);
@@ -203,7 +203,7 @@ select { font: inherit; font-weight: 700; padding: 9px 12px; border: var(--trait
   main { padding: 22px 14px 60px; }
   .hero { grid-template-columns: 1fr; gap: 18px; }
   .hero-logo { width: 180px; }
-  .choices { grid-template-columns: 1fr; }
+  .choices { grid-template-columns: minmax(0, 1fr); }
   .question { font-size: 20px; }
 }
 
@@ -232,3 +232,13 @@ select { font: inherit; font-weight: 700; padding: 9px 12px; border: var(--trait
 .tcell.bad { border: 2px solid var(--rouge); background: #fbe0dc; color: var(--rouge); text-decoration: line-through; }
 .tcell.nul { opacity: .45; }
 .tors-actions { display: flex; justify-content: center; }
+
+/* formules trop larges sur téléphone */
+.choice > span { min-width: 0; flex: 1; }
+mjx-container.defile { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.choice { min-width: 0; }
+.propositions li { margin: 6px 0; }
+@media (max-width: 600px) {
+  #salle th, #salle td { padding: 8px 6px; font-size: 13px; }
+  #salle td:nth-child(2) { overflow-wrap: anywhere; }
+}

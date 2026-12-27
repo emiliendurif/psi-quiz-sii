@@ -25,12 +25,13 @@
   </header>
 
   <main id="app"></main>
+  <p id="info-stats" class="mute small" style="text-align:center;padding:0 16px 16px"></p>
 
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box" id="modal-box"></div>
   </div>
 
-  <script>window.MathJax = { tex: { inlineMath: [['\\(', '\\)']] }, svg: { fontCache: 'global' }, startup: { typeset: false, ready() { MathJax.startup.defaultReady(); MathJax.startup.promise.then(() => MathJax.typesetPromise([document.getElementById('app')])); } } };</script>
+  <script>window.MathJax = { tex: { inlineMath: [['\\(', '\\)']] }, svg: { fontCache: 'global' }, startup: { typeset: false, ready() { MathJax.startup.defaultReady(); MathJax.startup.promise.then(() => MathJax.typesetPromise([document.getElementById('app')]).then(() => ajusterFormules(document.getElementById('app')))); } } };</script>
   <script src="assets/mathjax/tex-svg.js" defer></script>
   <script src="config.js"></script>
   <script src="questions.js"></script>

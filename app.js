@@ -175,31 +175,163 @@ async function publierEtAfficher(s, apres) {
   if (r.etat === 'ok' || r.etat === 'deja') apres && apres();
 }
 
+/* ───────── Statistiques anonymes par question (voir STATS.md) ─────────
+   Envoie seulement [n° de question, 1 ou 0] : ni pseudo, ni identifiant d'appareil.
+   Seule la première réponse à chaque question compte ; la liste des questions déjà comptées reste dans le navigateur. */
+const urlStats = () => (typeof URL_STATS === 'string' && URL_STATS.trim()) || '';
+const enLocal = () => location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+let lotStats = [];
+
+function noterStat(id, juste) {
+  if (!urlStats() || enLocal() || jeu.apercu) return;
+  const vues = store.get('stats_vues', []);
+  if (vues.includes(id)) return;
+  store.set('stats_vues', [...vues, id]);
+  lotStats.push([id, juste ? 1 : 0]);
+  if (lotStats.length >= 10) envoyerStats();
+}
+
+function envoyerStats() {
+  if (!lotStats.length) return;
+  const corps = JSON.stringify({ r: lotStats });
+  lotStats = [];
+  // en cas d'échec le lot est perdu : sans gravité pour des tendances, et le jeu n'est jamais bloqué
+  fetch(urlStats(), { method: 'POST', mode: 'no-cors', keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: corps }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') envoyerStats(); });
+
 /* Tableau HTML d'un classement ; lignes = [{ pseudo, score, ... }] (données d'autrui : toujours échappées). */
 function tableClassement(lignes, colonnes) {
   if (!lignes || !lignes.length) return '<p class="mute">Personne pour l’instant : à toi d’ouvrir le bal !</p>';
   const moi = pseudo();
   return `<table><tr><th>#</th><th>Joueur</th>${colonnes.map(c => `<th>${c.titre}</th>`).join('')}</tr>
-    ${lignes.map((l, i) => `<tr${l.pseudo === moi ? ' class="moi"' : ''}><td>${rang(i)}</td><td>${esc(l.pseudo)}</td>${colonnes.map(c => `<td>${c.val(l)}</td>`).join('')}</tr>`).join('')}</table>`;
+    ${lignes.map((l, i) => `<tr${(l.moi ?? l.pseudo === moi) ? ' class="moi"' : ''}><td>${rang(i)}</td><td>${esc(l.pseudo)}</td>${colonnes.map(c => `<td>${c.val(l)}</td>`).join('')}</tr>`).join('')}</table>`;
 }
 
-async function afficherSalle(code, cible) {
-  if (!urlClassement() || !cible) return;
-  cible.innerHTML = '<p class="mute small">Chargement du classement du défi…</p>';
-  try {
-    const j = await appel({ action: 'defi', code });
-    cible.innerHTML = `<h3 style="margin-top:18px">Classement du défi ${esc(code)}</h3>` +
-      tableClassement(j.scores, [{ titre: 'Score', val: l => `<b>${fmt(l.score)}</b>` }, { titre: 'Bonnes réponses', val: l => `${+l.justes}/${+l.total}` }]);
-  } catch (e) {
-    cible.innerHTML = `<p class="mute small">Classement indisponible : ${esc(horsLigne(e) ? 'pas de connexion.' : e.message)}</p>`;
+/* ───────── Classement entre amis (même code) ─────────
+   Sans serveur : chaque lien de partage contient les scores déjà connus ; l'ouvrir les ajoute au classement de ce navigateur.
+   Avec le classement en ligne (config.js) : la liste s'y ajoute et s'actualise toute seule.
+   Rangement : salles = { CODE: { idAppareil: { p: pseudo, s: score, j: justes, t: total } } } */
+const MAX_JOUEURS = 40;
+const monId = () => appareil().slice(0, 8);
+const nomPropre = p => String(p == null ? '' : p).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 20);
+
+function joueursDe(code) {
+  const s = store.get('salles', {})[code] || {};
+  const h = store.get('amis', []).find(x => x.code === code);
+  if (h) s[monId()] = { p: pseudo() || 'Moi', s: h.score, j: h.justes, t: h.total };
+  return s;
+}
+
+/* liste = [[id, pseudo, score, justes, total], …] reçue par un lien : tout est vérifié, le premier score connu d'un joueur est gardé. */
+function ajouterJoueurs(code, liste) {
+  const salles = store.get('salles', {});
+  const s = salles[code] || {};
+  let n = 0;
+  for (const l of Array.isArray(liste) ? liste.slice(0, MAX_JOUEURS) : []) {
+    if (!Array.isArray(l)) continue;
+    const [id, p, sc, ju, to] = l;
+    const nom = nomPropre(p);
+    if (!/^[0-9a-f]{8}$/.test(id) || id === monId() || s[id] || !nom || Object.keys(s).length >= MAX_JOUEURS) continue;
+    if (![sc, ju, to].every(Number.isInteger) || to < 1 || to > NB_DEFI || ju < 0 || ju > to || sc < 0 || sc > to * PTS_MAX) continue;
+    s[id] = { p: nom, s: sc, j: ju, t: to }; n++;
   }
+  if (n) { salles[code] = s; store.set('salles', salles); }
+  return n;
+}
+
+function lienDefi(code) {
+  const l = Object.entries(joueursDe(code)).map(([id, x]) => [id, x.p, x.s, x.j, x.t]);
+  const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(l)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.href.split('#')[0] + '#/defi/' + code + (l.length ? '/' + b64 : '');
+}
+function lireLien(b64) {
+  try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); }
+  catch { return []; }
+}
+
+async function partagerTexte(texte, bouton) {
+  if (navigator.share && /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)) {
+    try { await navigator.share({ text: texte }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const avant = bouton.textContent;
+  try { await navigator.clipboard.writeText(texte); bouton.textContent = 'Lien copié !'; setTimeout(() => { bouton.textContent = avant; }, 2000); }
+  catch { prompt('Copie ce texte :', texte); }
+}
+function invitation(code) {
+  const l = Object.values(joueursDe(code)).sort((a, b) => b.s - a.s);
+  return `Défi PSI Quiz ${code} : ${l.length ? `${l[0].p} est en tête avec ${fmt(l[0].s)} pts. ` : ''}Joue et vois le classement ici : ${lienDefi(code)}`;
+}
+
+let minuteurSalle = null;
+/* Affiche le classement d'un code dans cible, puis le tient à jour tant qu'il est à l'écran. */
+async function afficherSalle(code, cible) {
+  clearInterval(minuteurSalle);
+  if (!cible) return;
+  let enLigne = [], etat = '';
+  const rendre = () => {
+    const locaux = Object.entries(joueursDe(code)).map(([id, x]) => ({ pseudo: x.p, score: x.s, justes: x.j, total: x.t, moi: id === monId() }));
+    const connus = new Set(locaux.map(l => l.pseudo + '|' + l.score));
+    const lignes = [...locaux, ...enLigne.map(l => ({ pseudo: nomPropre(l.pseudo), score: +l.score, justes: +l.justes, total: +l.total })).filter(l => !connus.has(l.pseudo + '|' + l.score))]
+      .sort((a, b) => b.score - a.score);
+    const tete = lignes.length ? lignes[0].score : 0;
+    cible.innerHTML = `<h3 style="margin-top:18px">Classement du défi ${esc(code)} <span class="mute small">· ${lignes.length} joueur${lignes.length > 1 ? 's' : ''}</span></h3>` +
+      tableClassement(lignes, [{ titre: 'Score', val: l => `<b>${fmt(l.score)}</b>` }, { titre: 'Bonnes réponses', val: l => `${l.justes}/${l.total}` }, { titre: 'Écart', val: l => l.score === tete ? '—' : '−' + fmt(tete - l.score) }]) +
+      `<p class="mute small">${etat || (urlClassement() ? 'Mis à jour automatiquement.' : 'Ce classement réunit les scores reçus par lien. Après avoir joué, renvoie ton lien au groupe : il contient tous les scores que tu connais.')}</p>`;
+  };
+  rendre();
+  if (!urlClassement()) return;
+  const actualiser = async () => {
+    if (!document.body.contains(cible)) return clearInterval(minuteurSalle);
+    if (document.visibilityState === 'hidden') return;
+    try { enLigne = (await appel({ action: 'defi', code })).scores || []; etat = ''; }
+    catch (e) { etat = `Classement en ligne indisponible : ${esc(horsLigne(e) ? 'pas de connexion.' : e.message)}`; }
+    if (document.body.contains(cible)) rendre();
+  };
+  minuteurSalle = setInterval(actualiser, 15000);
+  await actualiser();
+}
+
+/* Page d'un défi : #/defi/CODE ou #/defi/CODE/scores (lien reçu d'un ami) */
+function pageDefi(brut, donnees) {
+  const code = String(brut || '').toUpperCase();
+  const d = decoderCode(code);
+  if (!d) return pageAmis();
+  const recus = donnees ? ajouterJoueurs(code, lireLien(donnees)) : 0;
+  if (donnees) history.replaceState(null, '', '#/defi/' + code); // évite de recompter le même lien au rechargement
+  const joue = store.get('amis', []).some(x => x.code === code);
+  app.innerHTML = `
+    <span class="surtitre">Défi entre amis</span>
+    <h1 style="margin-top:12px">${esc(code)}</h1>
+    <p class="mute">${esc(cat(d.catId).nom)} · ${NB_DEFI} questions, les mêmes pour tous${recus ? ` · <b>${recus} score${recus > 1 ? 's' : ''} ajouté${recus > 1 ? 's' : ''}</b>` : ''}</p>
+    <div class="row"><button class="btn primary" id="defi-jouer">${joue ? 'Rejouer (hors classement)' : 'Jouer ce défi →'}</button>
+      <button class="btn ${joue ? 'jaune' : 'ghost'}" id="defi-partager">${joue ? 'Envoyer mon score et le classement' : 'Inviter des amis'}</button>
+      <a class="btn ghost" href="#/amis">Mes défis</a></div>
+    <div id="salle"></div>`;
+  $('#defi-jouer').onclick = () => jouerCode(code);
+  $('#defi-partager').onclick = e => partagerTexte(invitation(code), e.currentTarget);
+  afficherSalle(code, $('#salle'));
+}
+
+/* Petit écran : une formule plus large que son bloc est réduite (65 % au plus bas), puis défile horizontalement. */
+function ajusterFormules(el) {
+  el.querySelectorAll('mjx-container').forEach(m => {
+    let bloc = m.parentElement;
+    while (bloc !== el && getComputedStyle(bloc).display === 'inline') bloc = bloc.parentElement;
+    const st = getComputedStyle(bloc);
+    const place = bloc.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+    const large = m.getBoundingClientRect().width;
+    if (place <= 0 || large <= place) return;
+    m.style.fontSize = Math.max(65, Math.floor(98 * place / large)) + '%';
+    if (m.getBoundingClientRect().width > place) m.classList.add('defile');
+  });
 }
 
 /* Formules LaTeX \( … \) : rendues par MathJax (assets/mathjax), chargé en différé */
 function maths(el) {
   if (!el) return;
   // Avant la fin du chargement de MathJax, rien à faire : il rend tout #app dès qu'il est prêt (index.html)
-  if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([el]).catch(() => {});
+  if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([el]).then(() => ajusterFormules(el)).catch(() => {});
 }
 
 /* ───────── Torseurs à compléter (questions « composantes non nulles ») ───────── */
@@ -293,6 +425,7 @@ function repondre(reponse) {
   jeu.score += s.pts;
   jeu.res.push({ id: q.id, ...s, reponse });
   noterRevision(q.id, s.juste, jeu.enRevision);
+  noterStat(q.id, s.juste);
 
   let detail = '';
   if (q.tors) {
@@ -340,6 +473,7 @@ function suivant() {
 }
 
 function finJeu() {
+  envoyerStats();
   const { res, items } = jeu;
   const nbJustes = res.filter(r => r.juste).length;
   const resultat = { score: jeu.score, justes: nbJustes, total: items.length, max: items.length * PTS_MAX };
@@ -392,7 +526,7 @@ function pageAccueil() {
     <div class="grid modes">
       <a class="card link" href="#/defis">${tuile('1', 0)}<h3>Défis du jour</h3><p class="mute small">${CATEGORIES.length} chapitres · ${NB_DEFI} questions chacun, les mêmes pour toute la classe.</p><span class="tag acc">${faits}/${CATEGORIES.length} joués aujourd’hui</span></a>
       <a class="card link" href="#/parcours">${tuile('2', 1)}<h3>Parcours</h3><p class="mute small">Valide le programme palier par palier et retravaille tes erreurs.</p><span class="tag ${dues ? 'acc' : ''}">${dues} question${dues > 1 ? 's' : ''} à réviser</span></a>
-      <a class="card link" href="#/amis">${tuile('3', 2)}<h3>Entre amis</h3><p class="mute small">Un code, les mêmes questions pour tous : qui fait mieux ?</p></a>
+      <a class="card link" href="#/amis">${tuile('3', 2)}<h3>Entre amis</h3><p class="mute small">Un code, les mêmes questions pour tous, et le classement du groupe.</p></a>
       <a class="card link" href="#/ds">${tuile('5', 1)}<h3>À savoir refaire (DS)</h3><p class="mute small">Les questions incontournables de tes DS, en quiz.</p><span class="tag acc">${QUESTIONS.filter(q => q.ds).length} questions</span></a>
       <a class="card link" href="#/classements">${tuile('4', 0)}<h3>Classements</h3><p class="mute small">Le podium de la classe et tes records.</p></a>
     </div>
@@ -556,7 +690,7 @@ function pageAmis() {
   const histo = store.get('amis', []);
   app.innerHTML = `
     <h1>Défis entre amis</h1>
-    <p class="mute">Crée un défi et envoie le code à tes amis : ils auront exactement les mêmes questions, dans le même ordre, avec le même chrono. Comparez ensuite vos scores.</p>
+    <p class="mute">Crée un défi et envoie le code à tes amis : ils auront exactement les mêmes questions, dans le même ordre, avec le même chrono. Le classement du défi réunit les scores de tous ceux qui ont joué ce code.</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
       <div class="card">
         <h3>＋ Créer un défi</h3>
@@ -566,42 +700,35 @@ function pageAmis() {
       </div>
       <div class="card">
         <h3>↗ Rejoindre avec un code</h3>
-        <div class="row" style="margin:10px 0"><input type="text" id="code-in" placeholder="ex. STAB-4K9QZ" style="flex:1;text-transform:uppercase"><button class="btn primary" id="rejoindre">Jouer</button></div>
+        <div class="row" style="margin:10px 0"><input type="text" id="code-in" placeholder="code ou lien, ex. STAB-4K9QZ" style="flex:1;text-transform:uppercase"><button class="btn primary" id="rejoindre">Rejoindre</button></div>
         <div id="code-err" class="small" style="color:var(--ko)"></div>
       </div>
     </div>
     <div class="section"><h2>Mes défis entre amis</h2>
       ${histo.length ? `<table><tr><th>Code</th><th>Catégorie</th><th>Date</th><th>Score</th><th></th></tr>
-        ${histo.slice().reverse().map(h => `<tr><td class="code" style="font-size:16px">${esc(h.code)}</td><td>${esc(cat(h.cat).nom)}</td><td>${esc(h.date)}</td><td><b>${fmt(h.score)}</b> (${h.justes}/${h.total})</td><td><button class="btn ghost small" data-copy="${esc(h.code)}|${h.score}|${h.justes}|${h.total}" title="Copier mon résultat">Copier</button>${urlClassement() ? ` <button class="btn ghost small" data-salle="${esc(h.code)}" title="Classement de ce défi">Classement</button>` : ''}</td></tr>`).join('')}</table>`
+        ${histo.slice().reverse().map(h => `<tr><td class="code" style="font-size:16px">${esc(h.code)}</td><td>${esc(cat(h.cat).nom)}</td><td>${esc(h.date)}</td><td><b>${fmt(h.score)}</b> (${h.justes}/${h.total})</td><td><a class="btn ghost small" href="#/defi/${esc(h.code)}">Classement</a></td></tr>`).join('')}</table>`
         : '<p class="mute">Aucun défi joué pour l’instant.</p>'}
-      <div id="salle"></div>
     </div>`;
-  app.querySelectorAll('[data-salle]').forEach(b => b.onclick = () => { afficherSalle(b.dataset.salle, $('#salle')); $('#salle').scrollIntoView({ behavior: 'smooth' }); });
   $('#creer').onclick = () => {
     const c = $('#cat-defi').value;
     const code = CODES[c] + '-' + Math.floor(Math.random() * 36 ** 5).toString(36).toUpperCase().padStart(5, '0');
     $('#code-zone').innerHTML = `<p class="mute small" style="margin-top:14px">Code à partager :</p><div class="code">${code}</div>
-      <div class="actions"><button class="btn ghost small" id="copier-code">Copier l’invitation</button><button class="btn primary small" id="jouer-code">Jouer maintenant →</button></div>`;
-    $('#copier-code').onclick = async () => {
-      const t = `Défi PSI Quiz (${cat(c).nom}) : entre le code ${code} dans « Entre amis » et bats mon score !`;
-      try { await navigator.clipboard.writeText(t); $('#copier-code').textContent = 'Copié !'; } catch { prompt('Copie ce texte :', t); }
-    };
+      <div class="actions"><button class="btn ghost small" id="copier-code">Envoyer l’invitation</button><button class="btn primary small" id="jouer-code">Jouer maintenant →</button></div>`;
+    $('#copier-code').onclick = e => partagerTexte(invitation(code), e.currentTarget);
     $('#jouer-code').onclick = () => jouerCode(code);
   };
   const rej = () => {
-    const code = $('#code-in').value.trim().toUpperCase();
+    const v = $('#code-in').value.trim();
+    const lien = /#\/defi\/([\w-]+)(?:\/([\w-]+))?/.exec(v);
+    const code = (lien ? lien[1] : v).toUpperCase();
     if (!decoderCode(code)) { $('#code-err').textContent = 'Code invalide : il doit ressembler à STAB-4K9QZ.'; return; }
-    jouerCode(code);
+    location.hash = '#/defi/' + code + (lien && lien[2] ? '/' + lien[2] : '');
   };
   $('#rejoindre').onclick = rej;
   $('#code-in').onkeydown = e => { if (e.key === 'Enter') rej(); };
-  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
-    const [code, score, j, t] = b.dataset.copy.split('|');
-    const txt = `PSI Quiz · défi ${code} : ${fmt(+score)} pts (${j}/${t}) — à toi de jouer !`;
-    try { await navigator.clipboard.writeText(txt); b.textContent = 'Copié'; } catch { prompt('Copie ce texte :', txt); }
-  });
 }
 
+let pseudoDemande = false;
 function decoderCode(code) {
   const m = /^([A-Z]+)-([0-9A-Z]{5})$/.exec(code);
   if (!m) return null;
@@ -610,6 +737,7 @@ function decoderCode(code) {
 }
 
 function jouerCode(code) {
+  if (!pseudo() && !pseudoDemande) { pseudoDemande = true; return demanderPseudo(() => jouerCode(code)); } // le pseudo sert au classement
   const { catId, seed } = decoderCode(code);
   const pool = ofCat(catId);
   lancerJeu({
@@ -621,12 +749,14 @@ function jouerCode(code) {
       if (!deja) { h.push({ code, cat: catId, date: today().split('-').reverse().join('/'), score: r.score, justes: r.justes, total: r.total }); store.set('amis', h); }
       const officiel = deja || r;
       setTimeout(() => {
+        afficherSalle(code, $('#salle'));
+        $('#defi-partager').onclick = e => partagerTexte(invitation(code), e.currentTarget);
         if (urlClassement()) publierEtAfficher({ cat: catId, code, date: today(), score: officiel.score, justes: officiel.justes, total: officiel.total }, () => afficherSalle(code, $('#salle')));
       });
-      return `<p>${deja ? `Partie hors classement : ton score officiel pour ce code reste ${fmt(deja.score)} pts.` : 'Envoie ton score à tes amis pour comparer !'}</p>
-        ${urlClassement() ? '<p id="publi" class="mute small">Publication au classement du défi…</p><div id="salle"></div>' : ''}
-        <button class="btn ghost small" id="partager">Copier mon résultat</button>
-        ${scriptPartage(`PSI Quiz · défi ${code} : ${fmt(deja ? deja.score : r.score)} pts — à toi de jouer avec le même code !`)}`;
+      return `${deja ? `<p>Partie hors classement : ton score officiel pour ce code reste ${fmt(deja.score)} pts.</p>` : ''}
+        ${urlClassement() ? '<p id="publi" class="mute small">Publication au classement du défi…</p>' : ''}
+        <div id="salle"></div>
+        <button class="btn jaune" id="defi-partager">Envoyer mon score et le classement</button>`;
     },
   });
 }
@@ -720,20 +850,29 @@ function pageDS() {
   });
 }
 
+/* Ouvre une seule question, par exemple depuis le tableur de statistiques : #/question/c1-12 (non comptée). */
+function pageQuestion(id) {
+  const q = byId[id];
+  if (!q) return pageAccueil();
+  lancerJeu({ titre: 'Question ' + id, items: tirage([q], 1), chrono: false, apercu: true });
+}
+
 /* ───────── Routeur ───────── */
 function route() {
   const h = location.hash || '#/accueil';
-  const [, page, arg] = h.split('/');
+  const [, page, arg, donnees] = h.split('/');
   if (page !== 'jeu' && jeu) { clearInterval(jeu.timer); }
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#/' + page));
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#/' + (page === 'defi' ? 'amis' : page)));
   window.scrollTo(0, 0);
   switch (page) {
     case 'entrainer': return pageEntrainer(arg);
     case 'defis': return pageDefis();
     case 'parcours': return pageParcours();
     case 'amis': return pageAmis();
+    case 'defi': return pageDefi(arg, donnees);
     case 'classements': return pageClassements();
     case 'ds': return pageDS();
+    case 'question': return pageQuestion(arg);
     case 'jeu': if (jeu && $('.game')) return; return pageAccueil();
     default: return pageAccueil();
   }
@@ -742,5 +881,6 @@ window.addEventListener('hashchange', route);
 $('#pseudo-btn').onclick = () => demanderPseudo();
 $('#modal').onclick = e => { if (e.target.id === 'modal') fermerModal(); };
 majPseudo();
+if (urlStats()) $('#info-stats').textContent = 'Pour améliorer le quiz, le numéro des questions et le résultat (juste ou faux) sont transmis de façon anonyme, sans ton pseudo.';
 route();
 viderAttente();
