@@ -214,6 +214,38 @@ function noterVisite() {
   envoyerStats({ v: 1, a: typeAppareil() });
 }
 
+/* ───────── Signaler un problème sur une question ─────────
+   Envoie { s: [n° de question, motif, commentaire] } au script des statistiques, sans pseudo. Une fois par question et par navigateur. */
+const MOTIFS = ['Énoncé pas clair', 'Réponse ou explication fausse', 'Figure illisible ou absente', 'Problème d’affichage', 'Autre'];
+
+function signaler(id, bouton) {
+  modal(`
+    <h2>Signaler un problème</h2>
+    <p class="mute small">Question ${esc(id)}. Ton message est envoyé au professeur sans ton pseudo : n’y mets pas ton nom.</p>
+    <select id="sig-motif" style="width:100%" aria-label="Type de problème">${MOTIFS.map((m, k) => `<option value="${k}">${m}</option>`).join('')}</select>
+    <textarea id="sig-texte" maxlength="300" rows="4" placeholder="Précise si besoin (300 caractères max)" aria-label="Commentaire"></textarea>
+    <p id="sig-etat" class="small" role="status"></p>
+    <div class="actions"><button class="btn primary" id="sig-ok">Envoyer</button><button class="btn ghost" id="sig-non">Annuler</button></div>`,
+    box => {
+      const etat = box.querySelector('#sig-etat'), ok = box.querySelector('#sig-ok');
+      box.querySelector('#sig-non').onclick = fermerModal;
+      ok.onclick = async () => {
+        ok.disabled = true; etat.textContent = 'Envoi…';
+        const corps = JSON.stringify({ s: [id, +box.querySelector('#sig-motif').value, box.querySelector('#sig-texte').value.trim()] });
+        const ctrl = new AbortController(); const minuteur = setTimeout(() => ctrl.abort(), 15000);
+        try {
+          const r = await fetch(urlStats(), { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: corps, signal: ctrl.signal });
+          if ((await r.text()).trim() !== 'ok') throw new Error('refus');
+          store.set('signales', [...store.get('signales', []), id]);
+          bouton.disabled = true; bouton.textContent = 'Problème signalé, merci !';
+          if (etat.isConnected) fermerModal();
+        } catch (e) {
+          etat.textContent = 'Le message n’a pas pu être envoyé. Réessaie plus tard.'; ok.disabled = false;
+        } finally { clearTimeout(minuteur); }
+      };
+    });
+}
+
 /* Tableau HTML d'un classement ; lignes = [{ pseudo, score, ... }] (données d'autrui : toujours échappées). */
 function tableClassement(lignes, colonnes) {
   if (!lignes || !lignes.length) return '<p class="mute">Personne pour l’instant : à toi d’ouvrir le bal !</p>';
@@ -474,9 +506,10 @@ function repondre(reponse) {
       <span class="pts">+${fmt(s.pts)}</span><b>${titre}</b>${detail}
       <div style="margin-top:8px">${q.e || ''}${q.imge ? `<img class="q-img" src="${q.imge}" alt="Figure de l’explication">` : ''}</div>
     </div>
-    <div class="next"><button class="btn primary" id="suivant">${jeu.i + 1 < jeu.items.length ? 'Question suivante →' : 'Voir mon score →'}</button></div>`;
+    <div class="next">${urlStats() && !enLocal() ? `<button class="btn ghost small" id="signaler"${store.get('signales', []).includes(q.id) ? ' disabled' : ''}>${store.get('signales', []).includes(q.id) ? 'Problème déjà signalé' : 'Signaler un problème'}</button>` : ''}<button class="btn primary" id="suivant">${jeu.i + 1 < jeu.items.length ? 'Question suivante →' : 'Voir mon score →'}</button></div>`;
   maths($('#fb'));
   $('#suivant').onclick = suivant;
+  if ($('#signaler')) $('#signaler').onclick = e => signaler(q.id, e.currentTarget);
   $('#suivant').focus();
 }
 

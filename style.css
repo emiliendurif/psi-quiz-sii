@@ -167,7 +167,9 @@ main { max-width: 1060px; margin: 0 auto; padding: 34px 24px 90px; }
 .gauge .mark { position: absolute; top: -6px; width: 5px; height: 20px; transform: translateX(-2px); }
 .gauge .mark.ans { background: var(--vert); }
 .gauge .mark.you { background: var(--rouge); }
-.next { margin-top: 20px; text-align: right; }
+.next { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: flex-end; }
+.next #signaler { margin-right: auto; }
+.next #signaler:disabled { opacity: .6; cursor: default; }
 
 /* Résultats */
 .score-big { font-family: var(--serif); font-size: 60px; font-weight: 700; color: var(--rouge); line-height: 1; margin: 8px 0; }
@@ -188,6 +190,8 @@ input[type=text]:focus { outline: 3px solid var(--jaune); outline-offset: 2px; }
 .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin: 14px 0 20px; }
 .checks label { background: var(--papier); border: 2px solid var(--encre); border-radius: 3px; padding: 8px 12px; display: flex; gap: 6px; align-items: center; cursor: pointer; font-weight: 700; font-size: 14px; }
 .checks input { accent-color: var(--rouge); }
+textarea { font: inherit; width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px 12px; border: var(--trait); border-radius: 3px; background: var(--papier); color: var(--encre); resize: vertical; }
+textarea:focus { outline: 3px solid var(--jaune); outline-offset: 2px; }
 select { font: inherit; font-weight: 700; padding: 9px 12px; border: var(--trait); border-radius: 3px; background: var(--papier); color: var(--encre); }
 
 /* Modale */
